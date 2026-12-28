@@ -1,7 +1,7 @@
 import { HATS, WORLDS } from './data.js';
-const KEY = 'english-quest-v1';
+const KEY = 'english-quest-v2';
 const fresh = () => ({ v: 1, name: '', avatar: 'fox', hat: '', owned: [], earned: 0, stars: {}, words: {}, days: [], code: '', updated: 0,
-  settings: { sfx: true, timer: true, rate: .8, openAll: false } });
+  settings: { sfx: true, timer: true, rate: .8, openAll: false, voice: '' } });
 const obj = x => (x && typeof x === 'object' && !Array.isArray(x) ? x : {});
 const num = (x, max = 1e6) => Math.min(max, Math.max(0, Math.floor(Number(x) || 0)));
 
@@ -19,7 +19,7 @@ export function clean(raw) {
   f.days = [...new Set((Array.isArray(r.days) ? r.days : []).filter(d => /^\d{4}-\d\d-\d\d$/.test(d)))].sort().slice(-400);
   f.code = /^[A-Z2-9]{20}$/.test(r.code) ? r.code : '';
   f.updated = num(r.updated, 1e14);
-  f.settings = { sfx: s.sfx !== false, timer: s.timer !== false, openAll: s.openAll === true, rate: [.6, .8, 1].includes(s.rate) ? s.rate : .8 };
+  f.settings = { sfx: s.sfx !== false, timer: s.timer !== false, openAll: s.openAll === true, rate: [.6, .8, 1].includes(s.rate) ? s.rate : .8, voice: typeof s.voice === 'string' ? s.voice.slice(0, 80) : '' };
   return f;
 }
 // מיזוג שני מכשירים: אף פעם לא מאבדים כוכב או מטבע
@@ -58,7 +58,9 @@ export function streak() {
   while (state.days.includes(day(d))) { n++; d.setDate(d.getDate() - 1); }
   return n;
 }
-export const worldOpen = i => i === 0 || state.settings.openAll || !!state.stars[`${WORLDS[i - 1].id}-5`] || WORLDS[i - 1].levels.filter((_, l) => state.stars[`${WORLDS[i - 1].id}-${l}`]).length >= 4;
-export const levelOpen = (w, l) => worldOpen(w) && (l === 0 || l === 5 || state.settings.openAll || !!state.stars[`${WORLDS[w].id}-${l - 1}`]);
+// כמה שלבים פותחים את העולם הבא, אם לא ניצחו את המפלצת
+export const NEED = 6;
+export const worldOpen = i => i === 0 || state.settings.openAll || !!state.stars[`${WORLDS[i - 1].id}-${WORLDS[i - 1].levels.length - 1}`] || WORLDS[i - 1].levels.filter((_, l) => state.stars[`${WORLDS[i - 1].id}-${l}`]).length >= NEED;
+export const levelOpen = (w, l) => worldOpen(w) && (l === 0 || l === WORLDS[w].levels.length - 1 || state.settings.openAll || !!state.stars[`${WORLDS[w].id}-${l - 1}`]);
 // מילים שטעו בהן חוזרות יותר
 export const need = it => { const w = state.words[it.id]; return w ? (w.w + 1) / (w.r + w.w + 1) : .8; };

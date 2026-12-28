@@ -1,7 +1,7 @@
 import { WORLDS, HATS, AVATARS } from './data.js';
 import { character, icon, SCENES } from './art.js';
-import { say, sfx, unlock, hush, hasEnglishVoice } from './audio.js';
-import { state, save, coins, totalStars, playedToday, streak, worldOpen, levelOpen, replace, clean, merge } from './store.js';
+import { say, sfx, unlock, hush, praise, voices, voiceLabel, currentVoice, hasEnglishVoice } from './audio.js';
+import { state, save, coins, totalStars, playedToday, streak, worldOpen, levelOpen, NEED, replace, clean, merge } from './store.js';
 import * as cloud from './cloud.js';
 import { runGame } from './games.js';
 
@@ -25,20 +25,22 @@ function welcome() {
   $('form').addEventListener('submit', e => { e.preventDefault(); const n = $('#nm').value.trim(); if (!n) return; state.name = n; state.avatar = pick; save(); say(`Let's go!`); map(0); });
 }
 
-const SPOTS = [[86, 78], [68, 66], [81, 45], [60, 32], [40, 40], [18, 24]];
+// מתחילים ליד המארח, ומטפסים בשלוש שורות עד המפלצת
+const SPOTS = [[50, 76], [70, 73], [90, 77], [91, 45], [74, 41], [57, 45], [40, 40], [23, 45], [7, 40], [8, 11], [23, 8], [38, 12], [53, 8], [68, 12]];
 function map(w = current) {
   current = w;
   const world = WORLDS[w], open = worldOpen(w), st = streak();
   const next = world.levels.findIndex((_, l) => levelOpen(w, l) && !state.stars[`${world.id}-${l}`]);
-  const here = next < 0 ? 5 : next;
+  const here = next < 0 ? world.levels.length - 1 : next;
+  const spots = SPOTS.slice(0, world.levels.length);
   screen(`${SCENES[world.id]}
     <header class="top"><button class="me" data-shop aria-label="הדמות והכובעים שלי">${me()}<b>${esc(state.name)}</b></button>
       <div class="chips"><span class="chip">${icon.coin}<b>${coins()}</b><span class="sr">מטבעות</span></span><span class="chip gold">${icon.star}<b>${totalStars()}</b><span class="sr">כוכבים</span></span>${st > 1 ? `<span class="chip">${st} ימים ברצף</span>` : ''}</div>
       <button class="round" data-parent aria-label="פינת ההורים">${icon.parent}</button></header>
     <main class="map"><h1>${world.name}</h1>
-      <svg class="trail" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M${SPOTS.map(p => p.join(' ')).join('L')}"/></svg>
+      <svg class="trail" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M${spots.map(p => p.join(' ')).join('L')}"/></svg>
       ${world.levels.map((lv, l) => { const n = state.stars[`${world.id}-${l}`] || 0, ok = levelOpen(w, l); return `<button class="node ${ok ? '' : 'locked'} ${n ? 'done' : ''} ${ok && l === here ? 'here' : ''} ${lv.game === 'boss' ? 'boss' : ''}" style="left:${SPOTS[l][0]}%;top:${SPOTS[l][1]}%" data-l="${l}" ${ok ? '' : 'aria-disabled="true"'}><span class="disc">${!ok ? icon.lock : lv.game === 'boss' ? character('monster') : l + 1}</span><span class="tag">${lv.title}${n ? starsRow(n) : ''}</span></button>`; }).join('')}
-      <div class="host">${character(world.host, { label: world.hostName })}<p class="bubble">${open ? world.hello : `כדי להגיע אליי צריך לנצח את המפלצת או לסיים 4 שלבים. מקום: ${WORLDS[w - 1].name}.`}</p></div>
+      <div class="host">${character(world.host, { label: world.hostName })}<p class="bubble">${open ? world.hello : `כדי להגיע אליי צריך לנצח את המפלצת או לסיים ${NEED} שלבים. מקום: ${WORLDS[w - 1].name}.`}</p></div>
     </main>
     <nav class="worlds" aria-label="עולמות">${WORLDS.map((x, i) => `<button data-w="${i}" aria-current="${i === w}" class="${worldOpen(i) ? '' : 'locked'}">${character(x.host)}<span>${x.name}</span>${worldOpen(i) ? '' : `<em>${icon.lock}</em>`}</button>`).join('')}</nav>`, 'full home', world.id);
   $$('[data-w]').forEach(b => b.addEventListener('click', () => { sfx.tap(); map(+b.dataset.w); }));
@@ -66,12 +68,12 @@ function result(w, l, { mistakes, passed }) {
   const wasOpen = !!WORLDS[w + 1] && worldOpen(w + 1);
   if (n > before) state.stars[key] = n;
   state.earned += won; playedToday(); save();
-  const more = passed && l < 5, opened = !!WORLDS[w + 1] && !wasOpen && worldOpen(w + 1);
+  const more = passed && l < world.levels.length - 1, opened = !!WORLDS[w + 1] && !wasOpen && worldOpen(w + 1);
   screen(`${SCENES[world.id]}<main class="panel result">${passed ? '<div class="confetti" aria-hidden="true">' + Array.from({ length: 26 }, (_, i) => `<i style="--x:${(i * 37) % 100};--d:${(i % 9) * .12}s;--c:${['#ff5d6c', '#ffc83d', '#25a878', '#2f8fe0'][i % 4]}"></i>`).join('') + '</div>' : ''}
-    ${me(passed ? 'jumping' : '')}<h1>${passed ? `כל הכבוד, ${esc(state.name)}!` : 'המפלצת ניצחה הפעם'}</h1>${passed ? starsRow(n) : '<p>צריך 7 תשובות נכונות. היא כבר עייפה, עוד ניסיון?</p>'}
+    ${me(passed ? 'jumping' : '')}<h1>${passed ? `כל הכבוד, ${esc(state.name)}!` : world.levels[l].game === 'boss' ? 'המפלצת ניצחה הפעם' : 'הזמן נגמר!'}</h1>${passed ? starsRow(n) : `<p>${world.levels[l].game === 'boss' ? 'צריך 7 תשובות נכונות. היא כבר עייפה, עוד ניסיון?' : 'צריך לפחות 4 תשובות נכונות. ננסה שוב?'}</p>`}
     <p class="won">${icon.coin} עוד ${won} מטבעות</p>${opened ? `<p class="news">נפתח עולם חדש: ${WORLDS[w + 1].name}!</p>` : ''}
     <div class="actions">${more ? '<button class="btn huge" data-next>לשלב הבא</button>' : ''}<button class="btn ${more ? 'soft' : 'huge'}" data-again>${passed ? 'לשחק שוב' : 'ננסה שוב'}</button><button class="btn soft" data-map>למפה</button></div></main>`, 'full center', world.id);
-  if (passed) sfx.win();
+  if (passed) { sfx.win(); setTimeout(() => { if ($('.result')) praise(); }, 900); }
   $('[data-next]')?.addEventListener('click', () => play(w, l + 1));
   $('[data-again]').addEventListener('click', () => play(w, l)); $('[data-map]').addEventListener('click', () => map(w));
 }
@@ -104,16 +106,18 @@ function parents(note = '') {
   const known = seen.filter(i => state.words[i.id].r >= 2 && state.words[i.id].r > state.words[i.id].w * 2).length, s = state.settings;
   const toggle = (k, t, d) => `<label class="set"><span><b>${t}</b><small>${d}</small></span><input type="checkbox" role="switch" data-set="${k}" ${s[k] ? 'checked' : ''}></label>`;
   screen(`<main class="parents"><header><button class="round" data-exit aria-label="חזרה למפה">${icon.close}</button><h1>איך ${esc(state.name)} מתקדם</h1></header>
-    <section class="facts"><p><b>${known}</b> מילים ואותיות שהוא כבר יודע, מתוך ${all.length}</p><p><b>${Object.keys(state.stars).length}</b> שלבים שסיים, מתוך ${WORLDS.length * 6}</p><p><b>${state.days.length}</b> ימים שבהם תרגל</p></section>
+    <section class="facts"><p><b>${known}</b> מילים ואותיות שהוא כבר יודע, מתוך ${all.length}</p><p><b>${Object.keys(state.stars).length}</b> שלבים שסיים, מתוך ${WORLDS.reduce((s, x) => s + x.levels.length, 0)}</p><p><b>${state.days.length}</b> ימים שבהם תרגל</p></section>
     <section><h2>כדאי לחזור עליהן</h2>${hard.length ? `<ul class="hard">${hard.map(i => `<li><span>${i.pic}</span><b dir="ltr">${i.letter || i.en}</b><small>${state.words[i.id].w} טעויות</small></li>`).join('')}</ul>` : '<p>עוד אין טעויות להציג. המילים הקשות יופיעו כאן אחרי כמה משחקים.</p>'}</section>
     <section><h2>הגדרות</h2>${toggle('timer', 'שעון במבחנים', '14 שניות לכל שאלה')}${toggle('sfx', 'צלילים', 'צלילי הצלחה ולחיצה')}${toggle('openAll', 'לפתוח את כל השלבים', 'אם החומר קל לו מדי')}
-      <label class="set"><span><b>מהירות הדיבור</b><small>${hasEnglishVoice() ? 'באנגלית אמריקאית' : 'לא נמצא קול באנגלית במכשיר הזה'}</small></span><select data-rate><option value="0.6">איטית</option><option value="0.8">רגילה</option><option value="1">מהירה</option></select></label></section>
+      <label class="set"><span><b>מהירות הדיבור</b><small>${hasEnglishVoice() ? 'באנגלית אמריקאית' : 'לא נמצא קול באנגלית במכשיר הזה'}</small></span><select data-rate><option value="0.6">איטית</option><option value="0.8">רגילה</option><option value="1">מהירה</option></select></label>
+      ${voices().length > 1 ? `<label class="set"><span><b>הקול</b><small>בוחרים, ושומעים דוגמה מיד</small></span><select data-voice>${voices().map(v => `<option value="${esc(v.name)}" ${v.name === currentVoice().name ? 'selected' : ''}>${esc(voiceLabel(v))}</option>`).join('')}</select></label>` : ''}</section>
     <section><h2>גיבוי</h2><p>${esc(cloud.status.text)}</p>
       ${cloud.enabled ? `<p>קוד השחזור הסודי. שמרו אותו בצד, מי שמחזיק בו יכול לראות את ההתקדמות:</p><p class="code" dir="ltr">${cloud.pretty(state.code)}</p><form><label for="code">שחזור מקוד קיים</label><input id="code" dir="ltr" autocomplete="off"><button class="btn soft">שחזור</button></form>` : ''}
       <div class="actions"><button class="btn soft" data-export>שמירת גיבוי לקובץ</button><label class="btn soft">טעינה מקובץ<input class="sr" type="file" accept="application/json,.json" data-import></label></div><p class="err" role="alert">${esc(note)}</p></section></main>`, 'plain');
   $('[data-exit]').addEventListener('click', () => map());
   $$('[data-set]').forEach(i => i.addEventListener('change', () => { s[i.dataset.set] = i.checked; save(); }));
   const rate = $('[data-rate]'); rate.value = String(s.rate); rate.addEventListener('change', () => { s.rate = +rate.value; save(); say('Hello, how are you?'); });
+  $('[data-voice]')?.addEventListener('change', e => { s.voice = e.target.value; save(); say('Hello! Let\'s learn English together!'); });
   $('form')?.addEventListener('submit', async e => { e.preventDefault(); const err = await cloud.restore($('#code').value); parents(err || 'ההתקדמות שוחזרה.'); });
   $('[data-export]').addEventListener('click', () => { const { code: _secret, ...data } = state; const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' })); a.download = 'english-backup.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); });
   $('[data-import]').addEventListener('change', async e => { const f = e.target.files[0]; if (!f) return; try { if (f.size > 1e6) throw 0; const d = JSON.parse(await f.text()); if (!d || d.v !== 1) throw 0; replace({ ...merge(state, clean(d)), code: state.code }); save(); parents('הגיבוי נטען.'); } catch { parents('הקובץ הזה הוא לא גיבוי של המשחק.'); } });

@@ -10,7 +10,8 @@ const listenBtn = big => `<button class="listen ${big ? 'big' : ''}" data-say ar
 export function runGame({ level, world, root, onProgress, onDone, cheer }) {
   const items = world.items.slice(level.from, level.to);
   const timers = new Set();
-  let dead = false, mistakes = 0;
+  let dead = false, mistakes = 0, shadow = false;
+  const face = x => x.letter || x.pic;
   const later = (f, ms) => { const t = setTimeout(() => { timers.delete(t); if (!dead) f(); }, ms); timers.add(t); };
   const show = html => { root.innerHTML = html; };
   const finish = (passed = true) => { if (!dead) later(() => onDone({ mistakes, passed }), 500); };
@@ -38,19 +39,108 @@ export function runGame({ level, world, root, onProgress, onDone, cheer }) {
 
   const games = {
     listen() {
+      const n = level.n || 4;
       rounds(shuffle([...items, ...pickWeak(items, 2)]), (it, next) => {
-        show(`<p class="ask">איזו תמונה שמעת?</p><div class="soundrow">${listenBtn(true)}</div>
-          <div class="cards four">${shuffle([it, ...others(it, items, 3)]).map(x => `<button class="card pic" data-id="${x.id}" aria-label="${x.he}"><span>${x.pic}</span></button>`).join('')}</div>`);
+        show(`<p class="ask">${shadow ? 'מי מסתתר בצל?' : 'על מה ללחוץ?'}</p><div class="soundrow">${listenBtn(true)}</div>
+          <div class="cards c${n} ${shadow ? 'dark' : ''}">${shuffle([it, ...others(it, items, n - 1)]).map(x => `<button class="card pic" data-id="${x.id}" aria-label="${shadow ? 'צללית' : x.he}"><span>${x.pic}</span></button>`).join('')}</div>`);
         wireSound(it); later(() => sayItem(it), 250);
-        choices('.card', b => b.dataset.id === it.id, it, () => { root.querySelector('.ok').insertAdjacentHTML('beforeend', `<b dir="ltr">${it.en}</b>`); next(); });
+        choices('.card', b => b.dataset.id === it.id, it, () => { root.querySelector('.ok').insertAdjacentHTML('beforeend', `<b dir="ltr">${it.en}</b>`); sayItem(it); later(next, 500); });
       });
+    },
+    shadow() { shadow = true; games.listen(); },
+    truth() {
+      rounds(shuffle([...items, ...pickWeak(items, 2)]), (it, next) => {
+        const yes = Math.random() < .5, shown = yes ? it : others(it, items, 1)[0];
+        show(`<p class="ask">זה מה ששמעת?</p><div class="soundrow">${listenBtn()}</div><div class="bigpic" dir="ltr">${face(shown)}</div><p class="reveal" dir="ltr" aria-live="polite"></p>
+          <div class="actions"><button class="btn huge" data-v="1">נכון</button><button class="btn huge nope" data-v="0">לא נכון</button></div>`);
+        wireSound(it); later(() => sayItem(it), 250);
+        let over = false;
+        root.querySelectorAll('[data-v]').forEach(b => b.addEventListener('click', () => {
+          if (over) return; over = true;
+          const ok = (b.dataset.v === '1') === yes;
+          if (ok) right(it); else wrong(it);
+          root.querySelector('.bigpic').innerHTML = face(it); root.querySelector('.reveal').textContent = it.en || it.word; sayItem(it);
+          later(next, ok ? 500 : 1300);
+        }));
+      });
+    },
+    catch() {
+      rounds(shuffle(items).slice(0, 8), (it, next) => {
+        const n = level.n || 4;
+        show(`<p class="ask">תפוס את מה ששמעת!</p><div class="soundrow">${listenBtn()}</div>
+          <div class="field">${shuffle([it, ...others(it, items, n - 1)]).map((x, i) => `<button class="runner" data-id="${x.id}" aria-label="${x.he || x.letter}" style="top:${i * 100 / n}%;left:${i * 22}%;animation-duration:${5 + Math.random() * 3.5}s;animation-delay:${-Math.random() * 6}s" dir="ltr">${face(x)}</button>`).join('')}</div>`);
+        wireSound(it); later(() => sayItem(it), 250);
+        choices('.runner', b => b.dataset.id === it.id, it, () => next());
+      });
+    },
+    peek() {
+      const n = level.n || 4;
+      rounds(pickWeak(items, 7), (it, next) => {
+        show(`<p class="ask">תזכור איפה כל אחד...</p><div class="soundrow hide">${listenBtn()}</div>
+          <div class="cards c${n} peek">${shuffle([it, ...others(it, items, n - 1)]).map((x, i) => `<button class="card pic" data-id="${x.id}" aria-label="קלף ${i + 1}" dir="ltr"><span>${face(x)}</span><i>?</i></button>`).join('')}</div>`);
+        wireSound(it);
+        const box = root.querySelector('.peek'); box.inert = true;
+        later(() => {
+          box.classList.add('down'); box.inert = false; root.querySelector('.soundrow').classList.remove('hide');
+          root.querySelector('.ask').textContent = 'איפה הוא מתחבא?'; sayItem(it);
+          choices('.card', b => b.dataset.id === it.id, it, () => next());
+        }, 1400 + n * 500);
+      });
+    },
+    sequence() {
+      let turn = 0;
+      rounds(pickWeak(items, 6), (it, next) => {
+        const len = turn++ < 3 ? 2 : 3, rest = others(it, items, 5), list = shuffle([it, ...rest.slice(0, len - 1)]);
+        const play = slow => say(list.map(x => x.en).join('. '), slow);
+        show(`<p class="ask">לחץ על ${len === 2 ? 'שניהם' : 'שלושתם'} לפי הסדר ששמעת</p><div class="soundrow">${listenBtn(true)}</div>
+          <div class="cards c6">${shuffle([it, ...rest]).map(x => `<button class="card pic" data-id="${x.id}" aria-label="${x.he}"><span>${x.pic}</span></button>`).join('')}</div>`);
+        root.querySelector('[data-say]').addEventListener('click', () => play()); root.querySelector('[data-slow]').addEventListener('click', () => play(true));
+        later(() => play(), 250);
+        let pos = 0, missed = false;
+        root.querySelectorAll('.card').forEach(b => b.addEventListener('click', () => {
+          if (pos >= len || b.classList.contains('ok')) return;
+          if (b.dataset.id === list[pos].id) {
+            b.classList.add('ok'); b.insertAdjacentHTML('beforeend', `<b>${++pos}</b>`); sfx.tap();
+            if (pos === len) { if (!missed) right(it); else { sfx.good(); cheer(true); } next(); }
+          } else {
+            if (!missed) wrong(it); else sfx.oops(); missed = true; pos = 0;
+            root.querySelectorAll('.card.ok').forEach(c => { c.classList.remove('ok'); c.querySelector('b').remove(); });
+            b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake'); later(() => play(true), 500);
+          }
+        }));
+      });
+    },
+    rush() {
+      const SEC = 40, timed = state.settings.timer; let hits = 0, asked = 0, last = null, over = false;
+      const end = () => { if (over) return; over = true; mistakes = hits >= 10 ? 0 : hits >= 7 ? 2 : 4; finish(hits >= 4); };
+      show(`<p class="ask">כמה תספיק ב־${SEC} שניות?</p>${timed ? `<div class="clock"><i style="animation-duration:${SEC}s"></i></div>` : ''}<p class="score" aria-live="polite">0</p><div class="stage"></div>`);
+      if (!timed) root.querySelector('.ask').textContent = '12 שאלות ברצף';
+      const stage = root.querySelector('.stage');
+      const ask = () => {
+        if (over) return;
+        if (!timed) { onProgress(asked / 12); if (asked >= 12) return end(); }
+        asked++;
+        const it = pickWeak(items.filter(x => x !== last), 1)[0]; last = it;
+        stage.innerHTML = `<div class="soundrow">${listenBtn()}</div><div class="cards c4">${shuffle([it, ...others(it, items, 3)]).map(x => `<button class="card pic" data-id="${x.id}" aria-label="${x.he || x.letter}" dir="ltr"><span>${face(x)}</span></button>`).join('')}</div>`;
+        wireSound(it); sayItem(it);
+        let done = false;
+        stage.querySelectorAll('.card').forEach(b => b.addEventListener('click', () => {
+          if (done || over) return; done = true;
+          const ok = b.dataset.id === it.id; mark(it, ok);
+          stage.querySelector(`.card[data-id="${CSS.escape(it.id)}"]`).classList.add('ok');
+          if (ok) { hits++; sfx.good(); root.querySelector('.score').textContent = hits; } else { b.classList.add('no'); sfx.oops(); }
+          later(ask, ok ? 350 : 900);
+        }));
+      };
+      if (timed) later(end, SEC * 1000);
+      ask();
     },
     pop() {
       rounds(shuffle(items), (it, next) => {
         const low = Math.random() < .5, f = l => (low ? l.toLowerCase() : l);
         const colors = ['#ff5d6c', '#2f8fe0', '#ffb01f', '#25a878', '#8d5bd1', '#ff7ab0'];
         show(`<p class="ask">פוצץ את הבלון של האות ששמעת</p><div class="soundrow">${listenBtn()}</div>
-          <div class="sky">${shuffle([it, ...others(it, items, 5)]).map((x, i) => `<button class="balloon" data-id="${x.id}" style="--c:${colors[i]};--x:${i};--d:${-Math.random() * 3}s" dir="ltr"><span>${f(x.letter)}</span></button>`).join('')}</div>`);
+          <div class="sky">${shuffle([it, ...others(it, items, (level.n || 6) - 1)]).map((x, i) => `<button class="balloon" data-id="${x.id}" style="--c:${colors[i]};--x:${i};--d:${-Math.random() * 3}s" dir="ltr"><span>${f(x.letter)}</span></button>`).join('')}</div>`);
         wireSound(it); later(() => sayItem(it), 250);
         choices('.balloon', b => b.dataset.id === it.id, it, () => next());
       });
