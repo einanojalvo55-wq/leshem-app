@@ -1,5 +1,5 @@
 // עובד גם בלי אינטרנט. כשמעלים גרסה חדשה מעדכנים את המספר.
-const V = 'quest-2';
+const V = 'quest-3';
 const FILES = ['./', 'css/app.css', 'manifest.webmanifest', 'icons/icon-180.png', ...['main', 'data', 'art', 'audio', 'store', 'cloud', 'config', 'games'].map(f => `js/${f}.js`)];
 self.addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== V).map(x => caches.delete(x)))).then(() => self.clients.claim())));
